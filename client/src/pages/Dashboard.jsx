@@ -177,7 +177,7 @@ function Dashboard() {
                         </svg>
 
                         <span className="text-[21px] font-extrabold tracking-[-0.8px] text-[#171B35]">
-                            TeX<span className="text-[#5546E8]">folio</span>
+                            Align<span className="text-[#5546E8]">-R</span>
                         </span>
                     </Link>
 
@@ -445,7 +445,7 @@ function Dashboard() {
 
                 <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-sm text-slate-500 sm:flex-row">
 
-                    <Link to="/dashboard" className="font-extrabold text-[#1E1B4B] transition hover:text-indigo-600">Resume Studio</Link>
+                    <Link to="/dashboard" className="font-extrabold text-[#1E1B4B] transition hover:text-indigo-600">Align-R</Link>
 
                     <p className="text-center">Built to help you present your experience with clarity and confidence.</p>
 
