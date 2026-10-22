@@ -184,7 +184,7 @@ function Dashboard() {
 
                     <div className="flex items-center gap-2 sm:gap-4">
 
-                        <Link to="/profile" className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-800 sm:inline-flex">Master Resume</Link>
+                        <Link to="/masterresume" className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-800 sm:inline-flex">Master Resume</Link>
 
                         <Link to="/templates" className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-800 sm:inline-flex">Templates</Link>
 
