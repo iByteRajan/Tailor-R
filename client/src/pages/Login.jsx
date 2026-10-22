@@ -52,7 +52,7 @@ const Login = () => {
                 <Link
                     to="/dashboard"
                     className="mb-7 flex items-center justify-center gap-2.5"
-                    aria-label="Align-R home"
+                    aria-label="Tailor-R home"
                 >
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 shadow-lg shadow-indigo-500/20">
                         <svg className="h-5 w-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -61,7 +61,7 @@ const Login = () => {
                         </svg>
                     </div>
                     <span className="text-xl font-extrabold tracking-tight text-slate-900">
-                        Align<span className="text-indigo-600">-R</span>
+                        Tailor<span className="text-indigo-600">-R</span>
                     </span>
                 </Link>
 

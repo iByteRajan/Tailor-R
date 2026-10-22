@@ -86,7 +86,7 @@ const Profile = () => {
                         to="/dashboard"
                         className="text-lg font-extrabold tracking-tight text-slate-900"
                     >
-                        Align<span className="text-indigo-600">-R</span>
+                        Tailor<span className="text-indigo-600">-R</span>
                     </Link>
 
                     <div className="flex items-center gap-3">
@@ -375,7 +375,7 @@ const Profile = () => {
 
             <footer className="mt-7 border-t border-indigo-100 bg-white px-5 py-5">
                 <p className="text-center text-sm text-slate-500">
-                    Align-R · Your experience, presented clearly.
+                    Tailor-R · Your experience, presented clearly.
                 </p>
             </footer>
         </div>
