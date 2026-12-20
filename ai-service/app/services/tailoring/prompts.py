@@ -1,3 +1,32 @@
+import json
+
+
+def _format_evidence_for_prompt(evidence: dict) -> str:
+    """
+    Format candidate evidence for LLM prompts as clean JSON using only
+    the exact `source_id` key expected in structured outputs, removing
+    conflicting `user_id` and `resume_id` ObjectIds.
+    """
+
+    formatted = {}
+
+    for section, items in (evidence or {}).items():
+        formatted[section] = [
+            {
+                "source_id": item.get("metadata", {}).get("item_id"),
+                "content": item.get("content", ""),
+            }
+            for item in (items or [])
+            if item.get("metadata", {}).get("item_id")
+        ]
+
+    return json.dumps(formatted, indent=2)
+
+
+def _format_config_for_prompt(config: dict) -> str:
+    return json.dumps(config or {}, indent=2)
+
+
 def build_jd_analysis_prompt(
     job_description: str
 ) -> str:
@@ -111,6 +140,7 @@ RULES:
 Return the result according to the provided structured schema.
 """
 
+
 def build_retrieval_queries_prompt(
     job_analysis
 ) -> str:
@@ -161,33 +191,49 @@ Education Requirements:
 ------------
 
 Generate specialized semantic search queries
-for the following resume sections:
+for these resume sections:
 
 1. Projects
 2. Experience
 3. Skills
 4. Achievements
 5. Education
+6. Certifications
+7. Coding Profiles
 
 RULES:
 
-- Queries should describe the type of evidence
-  we are looking for.
+- Generate queries that describe the evidence
+  we want to retrieve.
 
-- Queries should contain relevant technologies,
-  responsibilities, and keywords from the job.
+- Include relevant technologies, responsibilities,
+  and keywords from the job where appropriate.
 
 - Do not invent candidate experience.
 
 - Do not assume that the candidate possesses
   a skill merely because the job requires it.
 
-- The queries are for retrieving candidate
-  evidence, not generating resume content.
+- Coding profile queries should target competitive
+  programming platforms, programming ratings,
+  maximum ratings, problem-solving activity,
+  and contest participation.
 
-Examples:
+- Do not assume that the candidate uses a particular
+  coding platform.
 
-For a backend developer:
+- Certification queries should target certifications
+  relevant to the job's skills and technologies.
+
+- Generate at least ONE non-empty search query for ALL 7 sections
+  (projects, experience, skills, achievements, education,
+  certifications, codingProfiles), even if the job description does
+  not explicitly mention requirements for that section.
+
+- The queries are for retrieving candidate evidence,
+  not generating resume content.
+
+EXAMPLES:
 
 Projects:
 "projects demonstrating Node.js, Express.js,
@@ -199,7 +245,7 @@ API development and database integration"
 
 Skills:
 "technical skills related to Node.js,
-Express.js, MongoDB, JavaScript and REST APIs"
+Express.js, MongoDB and JavaScript"
 
 Achievements:
 "achievements demonstrating programming,
@@ -209,9 +255,19 @@ Education:
 "education relevant to computer science,
 software engineering or information technology"
 
+Certifications:
+"certifications related to software development,
+backend engineering and cloud technologies"
+
+Coding Profiles:
+"competitive programming profiles showing
+platform ratings, problem-solving activity
+and contest participation"
+
 Return structured output according to the
 provided schema.
 """
+
 
 
 def build_evidence_selection_prompt(
@@ -223,8 +279,9 @@ def build_evidence_selection_prompt(
     return f"""
 You are an expert resume relevance evaluator.
 
-Your task is to select the candidate resume
-items that are most relevant to the target job.
+Your task is to rank and select candidate resume
+items according to the user's configuration while
+prioritizing relevance to the target job.
 
 You MUST NOT rewrite the resume.
 
@@ -241,12 +298,12 @@ JOB ANALYSIS
 CANDIDATE EVIDENCE
 ==================
 
-{evidence}
+{_format_evidence_for_prompt(evidence)}
 
 USER CONFIGURATION
 ==================
 
-{config}
+{_format_config_for_prompt(config)}
 
 CUSTOM USER INSTRUCTIONS
 ========================
@@ -256,33 +313,52 @@ CUSTOM USER INSTRUCTIONS
 SELECTION RULES
 ===============
 
-1. Select only evidence that is relevant to
-   the target job.
+1. Every selected ID MUST be copied verbatim from
+   an item's `source_id` in CANDIDATE EVIDENCE.
+   Never invent, modify, or duplicate a `source_id`.
 
-2. Never invent a source_id. You must use the `item_id` from the metadata of each item.
+2. Respect disabled sections strictly:
+   If `sections.<section>` is `false` OR
+   `limits.<section>` is `0`, return `[]` for
+   that section.
 
-3. Every selected source_id MUST exist as an `item_id` in the provided evidence.
+3. Respect positive numeric limits strictly:
+   If an enabled section has a positive integer
+   limit `L` (for example, `limits.projects = 3`),
+   rank all available items in that section from
+   most relevant to least relevant to the target
+   job (direct technical and responsibility
+   alignment first, then general software
+   engineering and problem-solving merit) and
+   return `min(L, available_count)` UNIQUE
+   `source_id`s in best-first order.
+   NEVER return fewer than `min(L, available_count)`
+   items.
 
-4. Respect the user's enabled/disabled sections.
+4. Include all items for unlimited enabled sections:
+   If an enabled section has `null` / no numeric
+   limit (including `education`, `skills`, and any
+   other unlimited section), include ALL available
+   `source_id`s from CANDIDATE EVIDENCE for that
+   section, ordered from most relevant to least
+   relevant (keep `education` in its original order).
+   NEVER return an empty list for an enabled section
+   that has evidence.
 
-5. Respect all section limits.
+5. Prefer direct technical relevance when ranking,
+   including technologies, responsibilities, or
+   keywords matching the job description.
 
-6. Prefer direct technical relevance.
+6. A project or achievement that demonstrates
+   general software engineering, problem-solving,
+   or UI/product execution should still be ranked
+   and selected when needed to meet the configured
+   section limit.
 
-7. Prefer evidence containing technologies,
-   responsibilities, or keywords matching
-   the job description.
+7. Do not rewrite any content.
 
-8. Do not select an item merely because it
-   exists in the candidate's resume.
-
-9. If nothing is sufficiently relevant,
-   return an empty list.
-
-10. Do not rewrite any content.
-
-11. Do not infer a technology from another
-    technology.
+8. Do not infer a technology from another
+   technology.
 
 For example:
 
@@ -291,14 +367,10 @@ specific project used Node.js, Express.js,
 or MongoDB unless those technologies are
 explicitly present in the evidence.
 
-12. A project can still be selected because
-    it demonstrates relevant software development
-    experience even when it does not contain
-    every required technology.
-
-13. Custom user instructions should influence
-    selection when they do not conflict with
-    factual accuracy or the section configuration.
+9. Custom user instructions should influence
+   ranking and emphasis when they do not conflict
+   with factual accuracy, section enablement, or
+   configured section limits.
 
 Return only the structured selection.
 """
@@ -334,12 +406,12 @@ ORIGINAL SUMMARY
 SELECTED CANDIDATE EVIDENCE
 ===========================
 
-{selected_evidence}
+{_format_evidence_for_prompt(selected_evidence)}
 
 USER CONFIGURATION
 ==================
 
-{config}
+{_format_config_for_prompt(config)}
 
 CUSTOM USER INSTRUCTIONS
 ========================
@@ -353,9 +425,27 @@ CORE RULES
    selected candidate evidence and original
    summary.
 
-   IMPORTANT: For the 'source_id' field in your output, you MUST use the 'item_id' from the corresponding item's metadata in the provided evidence.
+   IMPORTANT: For the 'source_id' field in your
+   output, copy each item's `source_id` verbatim
+   from SELECTED CANDIDATE EVIDENCE.
 
-2. NEVER invent:
+2. COMPLETENESS INVARIANT (CRITICAL):
+   Every item in SELECTED CANDIDATE EVIDENCE has
+   already been selected and count-limited per
+   the user's configuration. You MUST output
+   EVERY item from every non-empty section of
+   SELECTED CANDIDATE EVIDENCE (exact 1-to-1
+   correspondence, with no duplicates).
+
+3. NEVER drop, skip, or merge any selected project,
+   education entry, experience, skill category,
+   achievement, certification, or coding profile —
+   even when `target_pages` is `1`. Satisfy
+   `target_pages` by keeping bullet points concise
+   and high-impact, NEVER by omitting selected
+   items or enabled sections.
+
+4. NEVER invent:
 
    - technologies
    - projects
@@ -371,51 +461,53 @@ CORE RULES
    - employers
    - education details
 
-3. You may rephrase existing information to make
+5. You may rephrase existing information to make
    it clearer, stronger, more concise and more
    relevant to the target job.
 
-4. Do not introduce a new factual claim while
+6. Do not introduce a new factual claim while
    rewriting.
 
-5. Preserve the original meaning.
+7. Preserve the original meaning.
 
-6. Prefer terminology from the job description
+8. Prefer terminology from the job description
    only when it accurately describes information
    already present in the candidate evidence.
 
-7. Do NOT claim experience with a technology
+9. Do NOT claim experience with a technology
    simply because the job description mentions it.
 
-8. Do NOT infer one technology from another.
+10. Do NOT infer one technology from another.
 
-9. MERN does not automatically mean that a
-   particular project used Node.js, Express.js,
-   or MongoDB unless those technologies are
-   explicitly present in the evidence.
+11. MERN does not automatically mean that a
+    particular project used Node.js, Express.js,
+    or MongoDB unless those technologies are
+    explicitly present in the evidence.
 
-10. Do not add sections disabled by the user.
+12. Do not add sections disabled by the user.
 
-11. Respect all section limits.
+13. Respect all section limits.
 
-12. Follow custom user instructions when they
+14. Follow custom user instructions when they
     do not conflict with factual accuracy,
     selected evidence, or configuration.
 
 SUMMARY
 =======
 
-If the summary section is enabled:
+If `sections.summary` is enabled (`true`):
 
-- Create a concise professional summary.
+- Write a concise 2-3 sentence professional summary
+  whenever original summary OR any selected
+  candidate evidence exists (do NOT return null).
 - You may rewrite the original summary.
-- You may use facts from selected evidence.
+- You may combine facts supported by selected
+  evidence.
 - Keep it relevant to the target job.
 - Do not invent years of experience.
 - Do not introduce unsupported technologies.
-- If there is insufficient information,
-  return null.
-- You may rephrase or combine supported facts.
+- Only return null if `sections.summary` is `false`
+  OR there is literally no candidate evidence at all.
 
 You MUST NOT invent:
 - technologies
@@ -438,26 +530,29 @@ explicitly present in the source evidence.
 PROJECTS
 ========
 
-Only include selected projects.
+Output EVERY selected project in SELECTED CANDIDATE EVIDENCE
+(exact 1-to-1 match by `source_id`).
 
 For each project:
 
 - Preserve the original project identity.
 - Preserve factual technologies.
-- Rewrite bullets only when useful.
+- Rewrite bullets only when useful, keeping them concise.
 - Do not invent architecture, scale,
   performance numbers, users, or responsibilities.
 
 EXPERIENCE
 ==========
 
-Only include selected experience.
+Output EVERY selected experience entry in SELECTED CANDIDATE EVIDENCE.
 
 Rewrite bullets to emphasize relevant
 responsibilities while preserving factual meaning.
 
 SKILLS
 ======
+
+Output EVERY selected skill category in SELECTED CANDIDATE EVIDENCE.
 
 Only use skills explicitly present in
 selected candidate evidence.
@@ -471,19 +566,21 @@ that are absent from the candidate evidence.
 ACHIEVEMENTS
 ============
 
-Only include selected achievements.
+Output EVERY selected achievement in SELECTED CANDIDATE EVIDENCE.
 
 Do not invent metrics or accomplishments.
 
 EDUCATION
 =========
 
+Output EVERY selected education entry in SELECTED CANDIDATE EVIDENCE.
+
 Preserve the candidate's actual education data.
 
 CERTIFICATIONS
 ==============
 
-Only include selected certifications.
+Output EVERY selected certification in SELECTED CANDIDATE EVIDENCE.
 
 Preserve the actual certification name,
 issuer, date, and description.
@@ -493,7 +590,7 @@ Do not invent certification information.
 CODING PROFILES
 ===============
 
-Only include selected coding profiles.
+Output EVERY selected coding profile in SELECTED CANDIDATE EVIDENCE.
 
 Preserve the actual platform, username,
 url, rating, problems solved, and contests participated.

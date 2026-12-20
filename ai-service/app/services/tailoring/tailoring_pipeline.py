@@ -42,7 +42,9 @@ def run_tailoring_pipeline(
     rag_result = run_resume_rag(
         job_analysis=job_analysis,
         user_id=user_id,
-        resume_id=resume_id
+        resume_id=resume_id,
+        config=config,
+        master_resume=master_resume
     )
 
 
@@ -52,7 +54,10 @@ def run_tailoring_pipeline(
 
     evidence = prepare_evidence(
         context=rag_result["context"],
-        config=config
+        config=config,
+        master_resume=master_resume,
+        user_id=user_id,
+        resume_id=resume_id
     )
 
 
@@ -81,10 +86,17 @@ def run_tailoring_pipeline(
     # 6. Generate tailored resume
     # --------------------------------------------------
 
+    original_summary = (
+        master_resume.get("summary")
+        if isinstance(master_resume, dict)
+        else None
+    )
+
     tailored_resume = tailor_resume(
         job_analysis=job_analysis,
         selected_evidence=resolved_evidence,
-        config=config
+        config=config,
+        original_summary=original_summary
     )
 
 
@@ -95,9 +107,21 @@ def run_tailoring_pipeline(
     tailored_resume = validate_tailored_resume(
         tailored=tailored_resume,
         selected_evidence=resolved_evidence,
-        config=config
+        config=config,
+        master_resume=master_resume
     )
 
+    print("\n========== RETRIEVED CONTEXT ==========")
+    print(evidence)
+
+    print("\n========== SELECTED EVIDENCE ==========")
+    print(selected_evidence)
+
+    print("\n========== RESOLVED EVIDENCE ==========")
+    print(resolved_evidence)
+
+    print("\n========== FINAL TAILORED RESUME ==========")
+    print(tailored_resume)
 
     return {
         "job_analysis": job_analysis,

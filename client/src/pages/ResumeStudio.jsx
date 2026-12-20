@@ -366,7 +366,6 @@ const ResumeStudio = () => {
         async () => {
             try {
                 setGenerating(true);
-
                 await renderResume(
                     null
                 );
@@ -400,6 +399,20 @@ const ResumeStudio = () => {
                 return;
             }
 
+            const trimmedProjectLimit = String(projectLimit ?? "").trim();
+            let parsedProjectLimit = null;
+
+            if (trimmedProjectLimit !== "") {
+                const numericLimit = Number(trimmedProjectLimit);
+                if (!Number.isInteger(numericLimit) || numericLimit < 1) {
+                    alert(
+                        "Please enter a valid whole number (1 or greater) for projects, or leave it empty for no limit."
+                    );
+                    return;
+                }
+                parsedProjectLimit = numericLimit;
+            }
+
             try {
                 setGenerating(true);
 
@@ -409,12 +422,7 @@ const ResumeStudio = () => {
                     },
 
                     limits: {
-                        projects:
-                            projectLimit
-                                ? Number(
-                                    projectLimit
-                                )
-                                : null
+                        projects: parsedProjectLimit
                     },
 
                     target_pages: 1,

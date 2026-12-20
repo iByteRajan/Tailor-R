@@ -61,7 +61,8 @@ from app.services.tailoring.prompts import (
 def tailor_resume(
     job_analysis,
     selected_evidence,
-    config
+    config,
+    original_summary=None
 ) -> TailoredResume:
 
     llm = ChatOpenAI(
@@ -80,7 +81,8 @@ def tailor_resume(
     prompt = build_resume_tailoring_prompt(
         job_analysis=job_analysis,
         selected_evidence=selected_evidence,
-        config=config
+        config=config,
+        original_summary=original_summary
     )
 
     result = structured_llm.invoke(

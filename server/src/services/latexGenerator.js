@@ -20,13 +20,18 @@ const generateLatex = async (
         );
     }
 
+    console.log("tailored REsume :   ");
+    console.log(tailoredResume);
+
     const latex =
         await renderTemplate(
             templateId,
             resume,
             tailoredResume
         );
-
+    
+    console.log("latex : ")
+    console.log(latex);
     return latex;
 };
 

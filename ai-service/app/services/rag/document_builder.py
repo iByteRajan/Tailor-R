@@ -3,6 +3,17 @@ from typing import Any, Dict, List
 from langchain_core.documents import Document
 
 
+SECTION_ID_PREFIXES: Dict[str, str] = {
+    "experience": "experience",
+    "projects": "project",
+    "education": "education",
+    "skills": "skills",
+    "achievements": "achievement",
+    "certifications": "certification",
+    "codingProfiles": "codingProfile",
+}
+
+
 def _clean(value: Any) -> str:
     """
     Convert a value into a clean string.
@@ -13,12 +24,29 @@ def _clean(value: Any) -> str:
 
     if isinstance(value, list):
         return ", ".join(
-            str(item)
+            str(item).strip()
             for item in value
-            if item
+            if item is not None and str(item).strip()
         )
 
     return str(value).strip()
+
+
+def _clean_list(value: Any) -> List[str]:
+    """
+    Convert a value (list or scalar) into a list of non-empty strings.
+    """
+
+    if value is None:
+        return []
+
+    raw_items = value if isinstance(value, list) else [value]
+
+    return [
+        str(item).strip()
+        for item in raw_items
+        if item is not None and str(item).strip()
+    ]
 
 
 def _get_id(item: Dict[str, Any]) -> str:
@@ -26,9 +54,96 @@ def _get_id(item: Dict[str, Any]) -> str:
     Extract MongoDB _id safely.
     """
 
-    return str(
-        item.get("_id", "")
-    )
+    raw_id = item.get("_id")
+    if raw_id is None:
+        return ""
+
+    return str(raw_id).strip()
+
+
+def get_resume_item_id(
+    section: str,
+    item: Dict[str, Any],
+    index: int
+) -> str:
+    """
+    Return the canonical item_id for a resume item.
+    Matches MongoDB _id when present, otherwise uses a deterministic
+    section-prefixed index matching server/src/services/templateRenderer.js.
+    """
+
+    prefix = SECTION_ID_PREFIXES.get(section, section)
+    return _get_id(item) or f"{prefix}-{index}"
+
+
+def is_meaningful_section_item(
+    section: str,
+    item: Any
+) -> bool:
+    """
+    Return True when a section entry contains at least one non-empty
+    meaningful field. Prevents blank placeholder rows from consuming
+    section slots or being indexed into Chroma.
+    """
+
+    if not isinstance(item, dict):
+        return False
+
+    if section == "experience":
+        return bool(
+            _clean(item.get("role"))
+            or _clean(item.get("company"))
+            or _clean_list(item.get("bullets"))
+        )
+
+    if section == "projects":
+        technologies = item.get("technologies")
+        if not technologies:
+            technologies = item.get("techStack", [])
+        return bool(
+            _clean(item.get("name"))
+            or _clean(item.get("description"))
+            or _clean_list(technologies)
+            or _clean_list(item.get("bullets"))
+        )
+
+    if section == "education":
+        return bool(
+            _clean(item.get("institution"))
+            or _clean(item.get("degree"))
+            or _clean(item.get("field"))
+            or _clean(item.get("cgpa"))
+            or _clean(item.get("description"))
+        )
+
+    if section == "skills":
+        return bool(
+            _clean(item.get("category"))
+            or _clean_list(item.get("items"))
+        )
+
+    if section == "achievements":
+        return bool(
+            _clean(item.get("title"))
+            or _clean(item.get("description"))
+        )
+
+    if section == "certifications":
+        return bool(
+            _clean(item.get("name"))
+            or _clean(item.get("issuer"))
+            or _clean(item.get("date"))
+            or _clean(item.get("description"))
+        )
+
+    if section == "codingProfiles":
+        return bool(
+            _clean(item.get("platform"))
+            or _clean(item.get("username"))
+            or _clean(item.get("url"))
+        )
+
+    return False
 
 
 def build_resume_documents(
@@ -83,9 +198,9 @@ def build_resume_documents(
             experiences
         ):
 
-            if not isinstance(
-                experience,
-                dict
+            if not is_meaningful_section_item(
+                "experience",
+                experience
             ):
                 continue
 
@@ -102,45 +217,38 @@ def build_resume_documents(
                 experience.get("location")
             )
 
-            bullets = experience.get(
-                "bullets",
-                []
+            bullets = _clean_list(
+                experience.get("bullets", [])
             )
 
-            if not isinstance(
-                bullets,
-                list
-            ):
-                bullets = [
-                    str(bullets)
-                ]
+
+            content_parts: List[str] = []
+
+            if role:
+                content_parts.append(f"Role: {role}")
+
+            if company:
+                content_parts.append(f"Company: {company}")
+
+            if location:
+                content_parts.append(f"Location: {location}")
+
+            if bullets:
+                content_parts.append("Responsibilities:")
+                content_parts.extend(bullets)
 
 
-            content = "\n".join(
-                filter(
-                    None,
-                    [
-                        f"Role: {role}",
-                        f"Company: {company}",
-                        f"Location: {location}",
-                        "Responsibilities:",
-                        *[
-                            str(b)
-                            for b in bullets
-                            if b
-                        ]
-                    ]
-                )
-            )
+            content = "\n".join(content_parts)
 
 
             if not content.strip():
                 continue
 
 
-            item_id = (
-                _get_id(experience)
-                or f"experience-{index}"
+            item_id = get_resume_item_id(
+                "experience",
+                experience,
+                index
             )
 
 
@@ -176,9 +284,9 @@ def build_resume_documents(
             projects
         ):
 
-            if not isinstance(
-                project,
-                dict
+            if not is_meaningful_section_item(
+                "projects",
+                project
             ):
                 continue
 
@@ -193,41 +301,23 @@ def build_resume_documents(
                 )
             )
 
-            technologies = project.get(
-                "technologies",
-                project.get(
-                    "techStack",
-                    []
+            raw_technologies = project.get("technologies")
+            if not raw_technologies:
+                raw_technologies = project.get("techStack", [])
+
+            technologies = _clean_list(raw_technologies)
+
+            bullets = _clean_list(
+                project.get("bullets", [])
+            )
+
+
+            content_parts = []
+
+            if name:
+                content_parts.append(
+                    f"Project: {name}"
                 )
-            )
-
-            bullets = project.get(
-                "bullets",
-                []
-            )
-
-
-            if not isinstance(
-                technologies,
-                list
-            ):
-                technologies = [
-                    technologies
-                ]
-
-
-            if not isinstance(
-                bullets,
-                list
-            ):
-                bullets = [
-                    bullets
-                ]
-
-
-            content_parts = [
-                f"Project: {name}"
-            ]
 
 
             if description:
@@ -241,11 +331,7 @@ def build_resume_documents(
 
                 content_parts.append(
                     "Technologies: "
-                    + ", ".join(
-                        str(t)
-                        for t in technologies
-                        if t
-                    )
+                    + ", ".join(technologies)
                 )
 
 
@@ -255,11 +341,7 @@ def build_resume_documents(
                     "Project Details:"
                 )
 
-                content_parts.extend(
-                    str(b)
-                    for b in bullets
-                    if b
-                )
+                content_parts.extend(bullets)
 
 
             content = "\n".join(
@@ -271,9 +353,10 @@ def build_resume_documents(
                 continue
 
 
-            item_id = (
-                _get_id(project)
-                or f"project-{index}"
+            item_id = get_resume_item_id(
+                "projects",
+                project,
+                index
             )
 
 
@@ -308,9 +391,9 @@ def build_resume_documents(
             education
         ):
 
-            if not isinstance(
-                item,
-                dict
+            if not is_meaningful_section_item(
+                "education",
+                item
             ):
                 continue
 
@@ -336,27 +419,35 @@ def build_resume_documents(
             )
 
 
-            content = "\n".join(
-                filter(
-                    None,
-                    [
-                        f"Institution: {institution}",
-                        f"Degree: {degree}",
-                        f"Field: {field}",
-                        f"CGPA: {cgpa}",
-                        f"Description: {description}"
-                    ]
-                )
-            )
+            content_parts = []
+
+            if institution:
+                content_parts.append(f"Institution: {institution}")
+
+            if degree:
+                content_parts.append(f"Degree: {degree}")
+
+            if field:
+                content_parts.append(f"Field: {field}")
+
+            if cgpa:
+                content_parts.append(f"CGPA: {cgpa}")
+
+            if description:
+                content_parts.append(f"Description: {description}")
+
+
+            content = "\n".join(content_parts)
 
 
             if not content.strip():
                 continue
 
 
-            item_id = (
-                _get_id(item)
-                or f"education-{index}"
+            item_id = get_resume_item_id(
+                "education",
+                item,
+                index
             )
 
 
@@ -390,9 +481,9 @@ def build_resume_documents(
             skills
         ):
 
-            if not isinstance(
-                skill_group,
-                dict
+            if not is_meaningful_section_item(
+                "skills",
+                skill_group
             ):
                 continue
 
@@ -403,35 +494,31 @@ def build_resume_documents(
                 )
             )
 
-            items = skill_group.get(
-                "items",
-                []
+            items = _clean_list(
+                skill_group.get("items", [])
             )
 
 
-            if not isinstance(
-                items,
-                list
-            ):
-                items = [
-                    items
-                ]
+            content_parts = []
+
+            if category:
+                content_parts.append(f"Skill Category: {category}")
+
+            if items:
+                content_parts.append(f"Skills: {', '.join(items)}")
 
 
-            content = (
-                f"Skill Category: {category}\n"
-                f"Skills: "
-                f"{', '.join(str(i) for i in items if i)}"
-            )
+            content = "\n".join(content_parts)
 
 
             if not content.strip():
                 continue
 
 
-            item_id = (
-                _get_id(skill_group)
-                or f"skills-{index}"
+            item_id = get_resume_item_id(
+                "skills",
+                skill_group,
+                index
             )
 
 
@@ -469,9 +556,9 @@ def build_resume_documents(
             achievements
         ):
 
-            if not isinstance(
-                achievement,
-                dict
+            if not is_meaningful_section_item(
+                "achievements",
+                achievement
             ):
                 continue
 
@@ -487,24 +574,26 @@ def build_resume_documents(
             )
 
 
-            content = "\n".join(
-                filter(
-                    None,
-                    [
-                        f"Achievement: {title}",
-                        description
-                    ]
-                )
-            )
+            content_parts = []
+
+            if title:
+                content_parts.append(f"Achievement: {title}")
+
+            if description:
+                content_parts.append(description)
+
+
+            content = "\n".join(content_parts)
 
 
             if not content.strip():
                 continue
 
 
-            item_id = (
-                _get_id(achievement)
-                or f"achievement-{index}"
+            item_id = get_resume_item_id(
+                "achievements",
+                achievement,
+                index
             )
 
 
@@ -540,9 +629,9 @@ def build_resume_documents(
             certifications
         ):
 
-            if not isinstance(
-                certification,
-                dict
+            if not is_meaningful_section_item(
+                "certifications",
+                certification
             ):
                 continue
 
@@ -559,26 +648,37 @@ def build_resume_documents(
                 certification.get("date")
             )
 
-
-            content = "\n".join(
-                filter(
-                    None,
-                    [
-                        f"Certification: {name}",
-                        f"Issuer: {issuer}",
-                        f"Date: {date}"
-                    ]
-                )
+            description = _clean(
+                certification.get("description")
             )
+
+
+            content_parts = []
+
+            if name:
+                content_parts.append(f"Certification: {name}")
+
+            if issuer:
+                content_parts.append(f"Issuer: {issuer}")
+
+            if date:
+                content_parts.append(f"Date: {date}")
+
+            if description:
+                content_parts.append(f"Description: {description}")
+
+
+            content = "\n".join(content_parts)
 
 
             if not content.strip():
                 continue
 
 
-            item_id = (
-                _get_id(certification)
-                or f"certification-{index}"
+            item_id = get_resume_item_id(
+                "certifications",
+                certification,
+                index
             )
 
 
@@ -592,6 +692,82 @@ def build_resume_documents(
                         "resume_id": resume_id,
                         "section": "certifications",
                         "item_id": item_id
+                    }
+                )
+            )
+
+    # =====================================================
+    # CODING PROFILES
+    # =====================================================
+
+    coding_profiles = resume.get(
+        "codingProfiles",
+        []
+    )
+
+    if isinstance(coding_profiles, list):
+
+        for index, profile in enumerate(coding_profiles):
+
+            if not is_meaningful_section_item(
+                "codingProfiles",
+                profile
+            ):
+                continue
+
+            platform = _clean(profile.get("platform"))
+            username = _clean(profile.get("username"))
+            url = _clean(profile.get("url"))
+
+            rating = _clean(profile.get("rating"))
+            max_rating = _clean(profile.get("maxRating"))
+
+            problems_solved = _clean(
+                profile.get("problemsSolved")
+            )
+
+            contests_participated = _clean(
+                profile.get("contestsParticipated")
+            )
+
+            content_parts = []
+
+            if platform:
+                content_parts.append(f"Coding Platform: {platform}")
+            if username:
+                content_parts.append(f"Username: {username}")
+            if url:
+                content_parts.append(f"Profile URL: {url}")
+            if rating:
+                content_parts.append(f"Current Rating: {rating}")
+            if max_rating:
+                content_parts.append(f"Maximum Rating: {max_rating}")
+            if problems_solved:
+                content_parts.append(f"Problems Solved: {problems_solved}")
+            if contests_participated:
+                content_parts.append(f"Contests Participated: {contests_participated}")
+
+            content = "\n".join(content_parts)
+
+            if not content.strip():
+                continue
+
+            item_id = get_resume_item_id(
+                "codingProfiles",
+                profile,
+                index
+            )
+
+            documents.append(
+                Document(
+                    page_content=content,
+
+                    metadata={
+                        "user_id": user_id,
+                        "resume_id": resume_id,
+                        "section": "codingProfiles",
+                        "item_id": item_id,
+                        "platform": platform
                     }
                 )
             )

@@ -1,3 +1,4 @@
+
 from typing import List
 
 from pydantic import BaseModel, Field
@@ -22,5 +23,13 @@ class RetrievalQueries(BaseModel):
     )
 
     education: List[str] = Field(
+        default_factory=list
+    )
+
+    certifications: List[str] = Field(
+        default_factory=list
+    )
+
+    codingProfiles: List[str] = Field(
         default_factory=list
     )

@@ -175,4 +175,40 @@
 
 {{/if}}
 
+
+
+% =========================
+% CODING PROFILES
+% =========================
+{{#if codingProfiles}}
+\section{Coding Profiles}
+
+\begin{itemize}
+{{#each codingProfiles}}
+    \item
+    \textbf{ {{~platform~}} } --
+    {{#if url}}
+    \href{ {{~url~}} }{ {{~username~}} }
+    {{else}}
+    {{username}}
+    {{/if}}
+    {{#if rating}}
+    (Rating: {{rating}}{{#if maxRating}} / {{maxRating}}{{/if}})
+    {{else}}
+    {{#if maxRating}}
+    (Max Rating: {{maxRating}})
+    {{/if}}
+    {{/if}}
+    {{#if problemsSolved}}
+    -- Solved: {{problemsSolved}}
+    {{/if}}
+    {{#if contestsParticipated}}
+    -- Contests: {{contestsParticipated}}
+    {{/if}}
+{{/each}}
+\end{itemize}
+
+{{/if}}
+
+
 \end{document}

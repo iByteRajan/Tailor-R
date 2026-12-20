@@ -22,22 +22,20 @@ def resolve_selected_evidence(
 
     for section in sections:
 
-        selected_ids = set(
-            getattr(
-                selected,
-                section
-            )
-        )
+        items_by_id = {}
+        for item in evidence.get(section, []) or []:
+            item_id = item.get("metadata", {}).get("item_id")
+            if item_id and item_id not in items_by_id:
+                items_by_id[item_id] = item
 
-        resolved[section] = [
-            item
-            for item in evidence.get(
-                section,
-                []
-            )
-            if item.get("metadata", {}).get(
-                "item_id"
-            ) in selected_ids
-        ]
+        ordered_items = []
+        seen_ids = set()
+
+        for item_id in getattr(selected, section, []) or []:
+            if item_id in items_by_id and item_id not in seen_ids:
+                ordered_items.append(items_by_id[item_id])
+                seen_ids.add(item_id)
+
+        resolved[section] = ordered_items
 
     return resolved

@@ -1,11 +1,12 @@
 const {
     generateLatex
-} = require("../services/resumeRenderer");
+} = require("../services/latexGenerator");
 
 const {
     compileLatex
 } = require("../services/latexCompiler");
 
+// tailoredResume -> latex; 
 const renderResume = async (
     req,
     res
@@ -45,6 +46,7 @@ const renderResume = async (
     }
 };
 
+//  latex -> pdf
 const compileResume = async (
     req,
     res

@@ -28,21 +28,42 @@ const toPlainObject = (value) => {
 /**
  * Find a master-resume item using the source_id
  * returned by the tailoring pipeline.
+ * Supports MongoDB _id strings as well as deterministic
+ * fallback IDs such as "project-0" or "education-0".
  */
 const findSourceItem = (
     masterItems,
-    sourceId
+    sourceId,
+    fallbackPrefix = null
 ) => {
     if (!sourceId) {
         return null;
     }
 
-    return masterItems.find(
+    const targetId = sourceId.toString();
+
+    const byId = masterItems.find(
         (item) =>
             item._id &&
-            item._id.toString() ===
-            sourceId.toString()
+            item._id.toString() === targetId
     );
+
+    if (byId) {
+        return byId;
+    }
+
+    if (fallbackPrefix) {
+        const byFallbackIndex = masterItems.find(
+            (_, index) =>
+                `${fallbackPrefix}-${index}` === targetId
+        );
+
+        if (byFallbackIndex) {
+            return byFallbackIndex;
+        }
+    }
+
+    return null;
 };
 
 /**
@@ -73,7 +94,8 @@ const resolveProjects = (
             const masterProject =
                 findSourceItem(
                     masterResume.projects || [],
-                    tailoredProject.source_id
+                    tailoredProject.source_id,
+                    "project"
                 );
 
             if (!masterProject) {
@@ -83,18 +105,24 @@ const resolveProjects = (
             return {
                 ...masterProject,
 
-                // Tailored content
+                // Tailored content (never let empty values erase master data)
                 description:
-                    tailoredProject.description ??
-                    masterProject.description,
+                    tailoredProject.description &&
+                    tailoredProject.description.trim()
+                        ? tailoredProject.description
+                        : masterProject.description,
 
                 technologies:
-                    tailoredProject.technologies ??
-                    masterProject.technologies,
+                    Array.isArray(tailoredProject.technologies) &&
+                    tailoredProject.technologies.length > 0
+                        ? tailoredProject.technologies
+                        : masterProject.technologies,
 
                 bullets:
-                    tailoredProject.bullets ??
-                    masterProject.bullets
+                    Array.isArray(tailoredProject.bullets) &&
+                    tailoredProject.bullets.length > 0
+                        ? tailoredProject.bullets
+                        : masterProject.bullets
             };
         })
         .filter(Boolean);
@@ -116,7 +144,8 @@ const resolveExperience = (
             const masterExperience =
                 findSourceItem(
                     masterResume.experience || [],
-                    tailoredExperience.source_id
+                    tailoredExperience.source_id,
+                    "experience"
                 );
 
             if (!masterExperience) {
@@ -131,8 +160,10 @@ const resolveExperience = (
                 //
                 // Only replace tailored wording.
                 bullets:
-                    tailoredExperience.bullets ??
-                    masterExperience.bullets
+                    Array.isArray(tailoredExperience.bullets) &&
+                    tailoredExperience.bullets.length > 0
+                        ? tailoredExperience.bullets
+                        : masterExperience.bullets
             };
         })
         .filter(Boolean);
@@ -154,7 +185,8 @@ const resolveSkills = (
             const masterSkill =
                 findSourceItem(
                     masterResume.skills || [],
-                    tailoredSkill.source_id
+                    tailoredSkill.source_id,
+                    "skills"
                 );
 
             if (!masterSkill) {
@@ -166,8 +198,10 @@ const resolveSkills = (
 
                 // Use the selected/tailored skill items.
                 items:
-                    tailoredSkill.items ??
-                    masterSkill.items
+                    Array.isArray(tailoredSkill.items) &&
+                    tailoredSkill.items.length > 0
+                        ? tailoredSkill.items
+                        : masterSkill.items
             };
         })
         .filter(Boolean);
@@ -189,7 +223,8 @@ const resolveAchievements = (
             const masterAchievement =
                 findSourceItem(
                     masterResume.achievements || [],
-                    tailoredAchievement.source_id
+                    tailoredAchievement.source_id,
+                    "achievement"
                 );
 
             if (!masterAchievement) {
@@ -202,8 +237,10 @@ const resolveAchievements = (
                 // Keep the original achievement title.
                 // Allow tailored description wording.
                 description:
-                    tailoredAchievement.description ??
-                    masterAchievement.description
+                    tailoredAchievement.description &&
+                    tailoredAchievement.description.trim()
+                        ? tailoredAchievement.description
+                        : masterAchievement.description
             };
         })
         .filter(Boolean);
@@ -225,7 +262,8 @@ const resolveEducation = (
             const masterEducation =
                 findSourceItem(
                     masterResume.education || [],
-                    tailoredEducation.source_id
+                    tailoredEducation.source_id,
+                    "education"
                 );
 
             if (!masterEducation) {
@@ -262,7 +300,8 @@ const resolveCertifications = (
             const masterCertification =
                 findSourceItem(
                     masterResume.certifications || [],
-                    tailoredCertification.source_id
+                    tailoredCertification.source_id,
+                    "certification"
                 );
 
             if (!masterCertification) {
@@ -273,12 +312,55 @@ const resolveCertifications = (
                 ...masterCertification,
 
                 description:
-                    tailoredCertification.description ??
-                    ""
+                    tailoredCertification.description &&
+                    tailoredCertification.description.trim()
+                        ? tailoredCertification.description
+                        : masterCertification.description || ""
             };
         })
         .filter(Boolean);
 };
+
+
+
+/**
+ * Resolve tailored coding profiles back to the
+ * original master-resume coding profiles.
+ *
+ * The master resume is the source of truth for
+ * all coding-profile information.
+ */
+const resolveCodingProfiles = (
+    masterResume,
+    tailoredResume
+) => {
+    if (!tailoredResume) {
+        return masterResume.codingProfiles || [];
+    }
+
+    return (tailoredResume.codingProfiles || [])
+        .map((tailoredProfile) => {
+
+            const masterProfile = findSourceItem(
+                masterResume.codingProfiles || [],
+                tailoredProfile.source_id,
+                "codingProfile"
+            );
+
+            if (!masterProfile) {
+                return null;
+            }
+
+            // Preserve original platform, username,
+            // URL, rating and statistics.
+            return {
+                ...masterProfile
+            };
+        })
+        .filter(Boolean);
+};
+
+
 
 /**
  * Combine master resume + tailored resume.
@@ -340,7 +422,12 @@ const resolveResumeData = (
             resolveCertifications(
                 master,
                 tailoredResume
-            )
+            ),
+
+        codingProfiles: resolveCodingProfiles(
+            master,
+            tailoredResume
+        )
     };
 };
 
@@ -437,7 +524,10 @@ const prepareResumeData = (
             data.achievements || [],
 
         certifications:
-            data.certifications || []
+            data.certifications || [],
+            
+        codingProfiles: 
+            data.codingProfiles || []
     };
 };
 
@@ -468,7 +558,6 @@ const renderTemplate = async (
         Handlebars.compile(
             template
         );
-
     const data =
         prepareResumeData(
             masterResume,
