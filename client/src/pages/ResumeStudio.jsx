@@ -11,6 +11,7 @@ import {
 } from "react-router-dom";
 
 import api from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import LatexEditor from "../components/LatexEditor";
 import PdfPreview from "../components/PdfPreview";
 
@@ -109,6 +110,10 @@ const ResumeStudio = () => {
         useSearchParams();
 
     const navigate = useNavigate();
+    const { user } = useAuth();
+
+    const guideStorageKey =
+        `tailor_studio_guide_seen_${user?.id || user?._id || user?.email || "guest"}`;
 
     const templateId =
         searchParams.get("template") ||
@@ -176,6 +181,47 @@ const ResumeStudio = () => {
         instructions,
         setInstructions
     ] = useState("");
+
+    // =========================
+    // FIRST-TIME GUIDE STATE
+    // =========================
+
+    const tailorButtonRef =
+        useRef(null);
+
+    const [
+        showTailorGuide,
+        setShowTailorGuide
+    ] = useState(false);
+
+    const [
+        hasInitialRenderFinished,
+        setHasInitialRenderFinished
+    ] = useState(false);
+
+    const [
+        tailorBtnRect,
+        setTailorBtnRect
+    ] = useState(null);
+
+    const dismissTailorGuide =
+        useCallback(() => {
+            setShowTailorGuide(false);
+            try {
+                localStorage.setItem(
+                    guideStorageKey,
+                    "true"
+                );
+            } catch {
+                // Ignore storage errors in restricted environments
+            }
+        }, [guideStorageKey]);
+
+    const openTailoringPanel =
+        useCallback(() => {
+            dismissTailorGuide();
+            setShowTailoringPanel(true);
+        }, [dismissTailorGuide]);
 
     // =========================
     // RESIZER STATE
@@ -380,6 +426,7 @@ const ResumeStudio = () => {
                 );
             } finally {
                 setGenerating(false);
+                setHasInitialRenderFinished(true);
             }
         };
 
@@ -532,6 +579,80 @@ const ResumeStudio = () => {
         };
 
     // =========================
+    // FIRST-TIME TAILOR GUIDE
+    // =========================
+
+    useEffect(() => {
+        if (
+            !hasInitialRenderFinished ||
+            generating ||
+            compiling ||
+            showTailoringPanel
+        ) {
+            return;
+        }
+
+        try {
+            const seen =
+                localStorage.getItem(
+                    guideStorageKey
+                );
+            if (seen !== "true") {
+                setShowTailorGuide(true);
+            }
+        } catch {
+            setShowTailorGuide(true);
+        }
+    }, [
+        hasInitialRenderFinished,
+        generating,
+        compiling,
+        showTailoringPanel,
+        guideStorageKey
+    ]);
+
+    useEffect(() => {
+        if (!showTailorGuide) {
+            return;
+        }
+
+        const updateRect = () => {
+            if (!tailorButtonRef.current) {
+                return;
+            }
+            const rect =
+                tailorButtonRef.current.getBoundingClientRect();
+            setTailorBtnRect({
+                top: rect.top,
+                left: rect.left,
+                width: rect.width,
+                height: rect.height
+            });
+        };
+
+        const handleKeyDown = (e) => {
+            if (e.key === "Escape") {
+                dismissTailorGuide();
+            }
+        };
+
+        updateRect();
+        window.addEventListener("resize", updateRect);
+        window.addEventListener("scroll", updateRect, true);
+        window.addEventListener("keydown", handleKeyDown);
+
+        return () => {
+            window.removeEventListener("resize", updateRect);
+            window.removeEventListener("scroll", updateRect, true);
+            window.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [
+        showTailorGuide,
+        leftWidth,
+        dismissTailorGuide
+    ]);
+
+    // =========================
     // CLEAN PDF URL
     // =========================
 
@@ -546,9 +667,112 @@ const ResumeStudio = () => {
     }, [pdfUrl]);
 
     // =========================
+    // FIRST-TIME GUIDE GEOMETRY
+    // =========================
+
+    let guideLayout = null;
+    if (showTailorGuide && tailorBtnRect && typeof window !== "undefined") {
+        const cardWidth = Math.min(340, window.innerWidth - 32);
+        const buttonCenterX = tailorBtnRect.left + tailorBtnRect.width / 2;
+        const cardLeft = Math.min(
+            Math.max(16, buttonCenterX - cardWidth / 2),
+            window.innerWidth - cardWidth - 16
+        );
+        const cardTop = tailorBtnRect.top + tailorBtnRect.height + 16;
+        const arrowLeft = Math.min(
+            Math.max(20, buttonCenterX - cardLeft),
+            cardWidth - 20
+        );
+        guideLayout = { cardWidth, cardLeft, cardTop, arrowLeft };
+    }
+
+    // =========================
     // UI
     return (
         <div className="h-screen flex flex-col bg-[conic-gradient(at_bottom_left,_var(--tw-gradient-stops))] from-indigo-50 via-white to-purple-50 font-sans">
+
+            {/* ========================= */}
+            {/* FIRST-TIME TAILOR GUIDE   */}
+            {/* ========================= */}
+
+            {showTailorGuide && tailorBtnRect && guideLayout && (
+                <div
+                    className="fixed inset-0 z-[90]"
+                    role="dialog"
+                    aria-modal="false"
+                    aria-label="Tailor Resume quick start guide"
+                >
+                    {/* Click-to-dismiss backdrop */}
+                    <div
+                        className="absolute inset-0"
+                        onClick={dismissTailorGuide}
+                    />
+
+                    {/* Spotlight ring around the Tailor Resume button */}
+                    <button
+                        type="button"
+                        onClick={openTailoringPanel}
+                        aria-label="Open Tailor Resume panel"
+                        style={{
+                            top: tailorBtnRect.top - 5,
+                            left: tailorBtnRect.left - 5,
+                            width: tailorBtnRect.width + 10,
+                            height: tailorBtnRect.height + 10,
+                            boxShadow: "0 0 0 9999px rgba(15, 23, 42, 0.42)"
+                        }}
+                        className="fixed z-[91] rounded-2xl border-2 border-indigo-400 bg-transparent ring-4 ring-indigo-400/35 transition-all hover:border-indigo-300 focus:outline-none"
+                    />
+
+                    {/* Directional coach card */}
+                    <div
+                        style={{
+                            top: guideLayout.cardTop,
+                            left: guideLayout.cardLeft,
+                            width: guideLayout.cardWidth
+                        }}
+                        className="fixed z-[92] rounded-2xl border border-indigo-100 bg-white p-5 shadow-2xl shadow-slate-900/25"
+                    >
+                        {/* Upward arrow pointing at Tailor Resume button */}
+                        <div
+                            style={{ left: guideLayout.arrowLeft - 8 }}
+                            className="absolute -top-2 h-4 w-4 rotate-45 border-l border-t border-indigo-100 bg-white"
+                            aria-hidden="true"
+                        />
+
+                        <div className="relative z-10">
+                            <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-indigo-700 border border-indigo-100">
+                                Quick Start
+                            </span>
+
+                            <h3 className="mt-2.5 text-base font-bold text-slate-900">
+                                Tailor your resume to any job
+                            </h3>
+
+                            <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                                Click <span className="font-semibold text-indigo-700">&ldquo;Tailor Resume&rdquo;</span> to paste a job description, pick sections and project count, and let AI customize your master resume.
+                            </p>
+
+                            <div className="mt-4 flex items-center justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={dismissTailorGuide}
+                                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+                                >
+                                    Got it
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={openTailoringPanel}
+                                    className="rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:from-indigo-500 hover:to-purple-500 active:scale-95"
+                                >
+                                    Tailor Resume &rarr;
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* ========================= */}
             {/* TAILORING PANEL           */}
@@ -845,16 +1069,13 @@ const ResumeStudio = () => {
                             <div className="flex items-center gap-3">
 
                                 <button
-                                    onClick={() =>
-                                        setShowTailoringPanel(
-                                            true
-                                        )
-                                    }
+                                    ref={tailorButtonRef}
+                                    onClick={openTailoringPanel}
                                     disabled={
                                         generating ||
                                         compiling
                                     }
-                                    className="rounded-xl bg-indigo-50 border border-indigo-100 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50 transition-colors shadow-sm flex items-center gap-2"
+                                    className={`rounded-xl bg-indigo-50 border border-indigo-100 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50 transition-all shadow-sm flex items-center gap-2 ${showTailorGuide ? "ring-4 ring-indigo-400/40" : ""}`}
                                 >
                                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
                                     Tailor Resume

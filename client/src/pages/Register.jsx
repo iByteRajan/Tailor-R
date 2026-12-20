@@ -3,15 +3,22 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
+const DEMO_EMAIL = import.meta.env.VITE_DEMO_EMAIL || "demo.tailorr@gmail.com";
+const DEMO_PASSWORD = import.meta.env.VITE_DEMO_PASSWORD || "Demo@1234";
+
 const Register = () => {
     const navigate = useNavigate();
-    const { register } = useAuth();
+    const { register, login } = useAuth();
 
     const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
     const [isLoading, setIsLoading] = useState(false);
+    const [isDemoLoading, setIsDemoLoading] = useState(false);
+    const [copiedField, setCopiedField] = useState(null);
+
+    const isSubmitting = isLoading || isDemoLoading;
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -28,6 +35,35 @@ const Register = () => {
             );
         } finally {
             setIsLoading(false);
+        }
+    };
+
+    const handleCopy = async (field, value) => {
+        try {
+            await navigator.clipboard?.writeText(value);
+            setCopiedField(field);
+            setTimeout(() => {
+                setCopiedField((current) => (current === field ? null : current));
+            }, 1800);
+        } catch {
+            setCopiedField(null);
+        }
+    };
+
+    const handleDemoLogin = async () => {
+        setIsDemoLoading(true);
+
+        try {
+            setError("");
+            await login(DEMO_EMAIL, DEMO_PASSWORD);
+            navigate("/dashboard");
+        } catch (error) {
+            setError(
+                error.response?.data?.message ||
+                "Demo login failed. Please try again."
+            );
+        } finally {
+            setIsDemoLoading(false);
         }
     };
 
@@ -249,7 +285,7 @@ const Register = () => {
                             {/* Submit button */}
                             <button
                                 type="submit"
-                                disabled={isLoading}
+                                disabled={isSubmitting}
                                 className="group mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-4 py-3.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition-all duration-200 hover:-translate-y-0.5 hover:from-indigo-500 hover:to-blue-500 hover:shadow-xl hover:shadow-indigo-500/25 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0"
                             >
                                 {isLoading ? (
@@ -294,6 +330,86 @@ const Register = () => {
                                 )}
                             </button>
                         </form>
+
+                        <div className="my-6 flex items-center gap-3">
+                            <div className="h-px flex-1 bg-slate-200" />
+                            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                                Or try the demo
+                            </span>
+                            <div className="h-px flex-1 bg-slate-200" />
+                        </div>
+
+                        {/* Demo Account Panel */}
+                        <section
+                            aria-label="Demo account credentials"
+                            className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 via-blue-50/50 to-white p-4 shadow-sm"
+                        >
+                            <div>
+                                <span className="inline-flex items-center rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                                    Demo Account
+                                </span>
+                                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                                    For recruiters &amp; visitors — explore with a preconfigured profile and master resume.
+                                </p>
+                            </div>
+
+                            <div className="mt-3 space-y-2">
+                                <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-100/80 bg-white/90 px-3 py-2">
+                                    <div className="min-w-0">
+                                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                            Email
+                                        </span>
+                                        <code className="block truncate font-mono text-xs font-medium text-slate-800">
+                                            {DEMO_EMAIL}
+                                        </code>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCopy("email", DEMO_EMAIL)}
+                                        className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                                    >
+                                        {copiedField === "email" ? "Copied" : "Copy"}
+                                    </button>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-100/80 bg-white/90 px-3 py-2">
+                                    <div className="min-w-0">
+                                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                            Password
+                                        </span>
+                                        <code className="block truncate font-mono text-xs font-medium text-slate-800">
+                                            {DEMO_PASSWORD}
+                                        </code>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCopy("password", DEMO_PASSWORD)}
+                                        className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                                    >
+                                        {copiedField === "password" ? "Copied" : "Copy"}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={handleDemoLogin}
+                                disabled={isSubmitting}
+                                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-900 px-3.5 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-indigo-800 focus:outline-none focus:ring-4 focus:ring-indigo-200 disabled:cursor-not-allowed disabled:opacity-65"
+                            >
+                                {isDemoLoading ? (
+                                    <>
+                                        <svg className="h-3.5 w-3.5 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                            <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                                        </svg>
+                                        Logging in...
+                                    </>
+                                ) : (
+                                    "Login with Demo Account"
+                                )}
+                            </button>
+                        </section>
 
                         {/* Sign in link */}
                         <div className="mt-6 border-t border-slate-100 pt-5 text-center">
