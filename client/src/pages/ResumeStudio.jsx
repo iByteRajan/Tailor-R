@@ -412,6 +412,12 @@ const ResumeStudio = () => {
         async () => {
             try {
                 setGenerating(true);
+                setPdfUrl((previousUrl) => {
+                    if (previousUrl) {
+                        URL.revokeObjectURL(previousUrl);
+                    }
+                    return null;
+                });
                 await renderResume(
                     null
                 );
@@ -1179,6 +1185,9 @@ const ResumeStudio = () => {
                             <PdfPreview
                                 pdfUrl={
                                     pdfUrl
+                                }
+                                isLoading={
+                                    generating || compiling
                                 }
                             />
                         </div>
