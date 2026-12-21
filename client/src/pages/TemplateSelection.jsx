@@ -215,11 +215,11 @@ const TemplateSelection = () => {
                             </div>
                         </div>
 
-                        <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6 flex justify-center">
+                        <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6">
                             <img
                                 src={previewTemplate.preview}
                                 alt={`${previewTemplate.name} full page preview`}
-                                className="w-full max-w-2xl h-auto rounded-lg bg-white shadow-xl border border-slate-200"
+                                className="mx-auto block w-full max-w-2xl h-auto rounded-lg bg-white shadow-xl border border-slate-200"
                             />
                         </div>
                     </div>

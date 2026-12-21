@@ -1,6 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const dotenv = require("dotenv");
+const axios = require("axios");
 
 const connectDB = require("./config/db");
 
@@ -45,6 +46,19 @@ app.get("/", (req, res) => {
         message:
             "Resume Builder API is running"
     });
+});
+
+
+app.get("/api/health", (req, res) => {
+    const aiServiceUrl =
+        process.env.AI_SERVICE_URL || "http://localhost:8001";
+
+    // Fire-and-forget warm-up so both Render services boot in parallel.
+    axios
+        .get(`${aiServiceUrl}/health`, { timeout: 60000 })
+        .catch(() => {});
+
+    res.json({ status: "ok" });
 });
 
 
