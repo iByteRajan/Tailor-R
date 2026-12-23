@@ -36,8 +36,8 @@ const renderResume = async (
         });
     } catch (error) {
         console.error(
-            "Render error:",
-            error
+            "[render] Error:",
+            error.message
         );
 
         res.status(500).json({
@@ -63,10 +63,17 @@ const compileResume = async (
             });
         }
 
+        const startedAt = Date.now();
+
         const {
-            pdf
+            pdf,
+            cached
         } = await compileLatex(
             latex
+        );
+
+        console.log(
+            `[compile] PDF ${cached ? "cache-hit" : "compiled"} bytes=${pdf.length} duration=${Date.now() - startedAt}ms`
         );
 
         res.setHeader(
@@ -76,7 +83,10 @@ const compileResume = async (
 
         res.send(pdf);
     } catch (error) {
-        console.error(error);
+        console.error(
+            "[compile] Error:",
+            error.message
+        );
 
         res.status(500).json({
             message: error.message

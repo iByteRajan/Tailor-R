@@ -1,4 +1,7 @@
 from app.schemas.evidence import SelectedEvidence
+from app.services.tailoring.instruction_overrides import (
+    apply_instruction_overrides
+)
 
 
 SECTIONS = [
@@ -34,17 +37,28 @@ def _parse_limit(section: str, value) -> int | None:
 def validate_selected_evidence(
     selected: SelectedEvidence,
     evidence: dict,
-    config: dict
+    config: dict,
+    override_meta: dict | None = None
 ) -> SelectedEvidence:
 
-    sections_config = config.get("sections", {}) or {}
-    limits_config = config.get("limits", {}) or {}
+    if override_meta is None:
+        effective_config, override_meta = apply_instruction_overrides(config)
+    else:
+        effective_config = config or {}
+
+    sections_config = effective_config.get("sections", {}) or {}
+    limits_config = effective_config.get("limits", {}) or {}
+
+    has_custom_instructions = bool(override_meta.get("has_custom_instructions"))
+    explicitly_enabled = override_meta.get("explicitly_enabled", set())
+    explicitly_disabled = override_meta.get("explicitly_disabled", set())
+    overridden_limits = override_meta.get("overridden_limits", set())
+    has_filtering_instruction = bool(override_meta.get("has_filtering_instruction"))
 
     for section in SECTIONS:
 
-        # Respect section enable/disable strictly.
-        enabled = sections_config.get(section, True)
-        if not enabled:
+        # Explicit custom-instruction disablement always wins.
+        if section in explicitly_disabled:
             setattr(selected, section, [])
             continue
 
@@ -63,11 +77,6 @@ def validate_selected_evidence(
                 available_ids_ordered.append(item_id)
                 seen_available.add(item_id)
 
-        # Always keep all unlimited education entries in authored order.
-        if section == "education" and limit is None:
-            setattr(selected, section, available_ids_ordered)
-            continue
-
         # Filter invalid IDs and deduplicate while preserving selector order.
         cleaned_ids = []
         seen_selected = set()
@@ -75,6 +84,37 @@ def validate_selected_evidence(
             if item_id in seen_available and item_id not in seen_selected:
                 cleaned_ids.append(item_id)
                 seen_selected.add(item_id)
+
+        enabled = sections_config.get(section, True)
+
+        if not enabled:
+            # Allow LLM selection to override a disabled checkbox when a freeform
+            # custom instruction exists (and didn't explicitly disable this section).
+            if has_custom_instructions and cleaned_ids:
+                if limit is not None:
+                    cleaned_ids = cleaned_ids[:limit]
+                setattr(selected, section, cleaned_ids)
+            else:
+                setattr(selected, section, [])
+            continue
+
+        # Respect freeform item-level filtering instructions without force-backfilling
+        # items the user asked to exclude.
+        if (
+            has_custom_instructions
+            and has_filtering_instruction
+            and section not in overridden_limits
+            and section not in explicitly_enabled
+        ):
+            if limit is not None:
+                cleaned_ids = cleaned_ids[:limit]
+            setattr(selected, section, cleaned_ids)
+            continue
+
+        # Always keep all unlimited education entries in authored order.
+        if section == "education" and limit is None:
+            setattr(selected, section, available_ids_ordered)
+            continue
 
         # Backfill up to target count (min(limit, available) or all available).
         target_count = (

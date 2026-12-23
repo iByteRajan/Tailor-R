@@ -10,7 +10,8 @@ from app.services.tailoring.evidence_validator import (
 def run_evidence_selection(
     job_analysis,
     evidence,
-    config
+    config,
+    override_meta=None
 ):
 
     selected = select_evidence(
@@ -34,7 +35,10 @@ def run_evidence_selection(
             evidence,
 
         config=
-            config
+            config,
+
+        override_meta=
+            override_meta
     )
 
     return selected

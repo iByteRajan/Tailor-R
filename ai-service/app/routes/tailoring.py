@@ -1,5 +1,7 @@
+import logging
+import time
+
 from fastapi import APIRouter, HTTPException
-import traceback
 
 from app.schemas.request import TailoringRequest
 from app.schemas.response import TailoringResponse, RAGResponse
@@ -12,6 +14,8 @@ from app.services.tailoring.tailoring_pipeline import (
 )
 
 
+logger = logging.getLogger("tailor_ai.tailoring")
+
 router = APIRouter(
     prefix="/api/tailoring",
     tags=["Tailoring"]
@@ -21,9 +25,8 @@ router = APIRouter(
 @router.post("/generate", response_model=TailoringResponse)
 async def generate_tailored_resume(request: TailoringRequest):
 
-    print("\n" + "=" * 60)
-    print("TAILORING REQUEST STARTED")
-    print("=" * 60)
+    started_at = time.perf_counter()
+    logger.info("[tailoring] Start user=%s resume=%s", request.user_id, request.resume_id)
 
     try:
 
@@ -31,15 +34,11 @@ async def generate_tailored_resume(request: TailoringRequest):
         # STEP 1: Build resume documents
         # --------------------------------------------------
 
-        print("\n[1] Building resume documents...")
-
         documents = build_resume_documents(
             resume=request.master_resume,
             user_id=request.user_id,
             resume_id=request.resume_id
         )
-
-        print(f"[1] Documents created: {len(documents)}")
 
         if not documents:
             raise HTTPException(
@@ -52,22 +51,16 @@ async def generate_tailored_resume(request: TailoringRequest):
         # STEP 2: Index resume
         # --------------------------------------------------
 
-        print("\n[2] Indexing resume...")
-
         index_resume(
             documents=documents,
             user_id=request.user_id,
             resume_id=request.resume_id
         )
 
-        print("[2] Resume indexed successfully")
-
 
         # --------------------------------------------------
         # STEP 3: Run tailoring pipeline
         # --------------------------------------------------
-
-        print("\n[3] Running tailoring pipeline...")
 
         result = run_tailoring_pipeline(
             job_description=request.job_description,
@@ -77,14 +70,10 @@ async def generate_tailored_resume(request: TailoringRequest):
             master_resume=request.master_resume
         )
 
-        print("[3] Tailoring pipeline completed successfully")
-
 
         # --------------------------------------------------
         # STEP 4: Build response
         # --------------------------------------------------
-
-        print("\n[4] Building response...")
 
         response = TailoringResponse(
             tailored_resume=result["tailored_resume"],
@@ -95,11 +84,13 @@ async def generate_tailored_resume(request: TailoringRequest):
             )
         )
 
-        print("[4] Response built successfully")
-
-        print("\n" + "=" * 60)
-        print("TAILORING REQUEST SUCCESS")
-        print("=" * 60)
+        duration_ms = int((time.perf_counter() - started_at) * 1000)
+        logger.info(
+            "[tailoring] Done user=%s docs=%d duration=%dms",
+            request.user_id,
+            len(documents),
+            duration_ms
+        )
 
         return response
 
@@ -110,17 +101,11 @@ async def generate_tailored_resume(request: TailoringRequest):
 
     except Exception as error:
 
-        print("\n" + "=" * 60)
-        print("TAILORING ERROR")
-        print("=" * 60)
-
-        print("Error type:", type(error).__name__)
-        print("Error:", error)
-
-        print("\nFULL TRACEBACK:")
-        traceback.print_exc()
-
-        print("=" * 60)
+        logger.exception(
+            "[tailoring] Error user=%s: %s",
+            request.user_id,
+            error
+        )
 
         raise HTTPException(
             status_code=500,

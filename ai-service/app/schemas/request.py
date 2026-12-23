@@ -22,6 +22,7 @@ class ResumeLimits(BaseModel):
     achievements: Optional[int] = None
     certifications: Optional[int] = None
     codingProfiles: Optional[int] = None
+    project_bullets: Optional[int] = 3
 
 
 class ResumeConfig(BaseModel):

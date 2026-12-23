@@ -26,6 +26,11 @@ from app.services.rag.document_builder import build_resume_documents
 from app.services.rag.rag_pipeline import run_resume_rag
 from app.services.tailoring.evidence import prepare_evidence
 from app.services.tailoring.evidence_validator import validate_selected_evidence
+from app.services.tailoring.instruction_overrides import apply_instruction_overrides
+from app.services.tailoring.prompts import (
+    build_evidence_selection_prompt,
+    build_resume_tailoring_prompt,
+)
 from app.services.tailoring.selected_evidence_resolver import resolve_selected_evidence
 from app.services.tailoring.tailored_resume_validator import validate_tailored_resume
 from app.services.tailoring.tailoring_pipeline import run_tailoring_pipeline
@@ -385,6 +390,209 @@ class TestTailoringGuarantees(unittest.TestCase):
         self.assertEqual(len(context["education"]), 1)
         self.assertEqual(len(context["achievements"]), 3)
         self.assertEqual(len(context["codingProfiles"]), 3)
+
+    def test_default_three_key_points_per_project(self):
+        master_resume = {
+            "projects": [
+                {
+                    "_id": "p1",
+                    "name": "Alpha",
+                    "technologies": ["Python"],
+                    "bullets": [f"Master bullet {i}" for i in range(1, 6)],
+                },
+                {
+                    "_id": "p2",
+                    "name": "Beta",
+                    "technologies": ["Node.js"],
+                    "bullets": [f"Beta master bullet {i}" for i in range(1, 6)],
+                },
+            ]
+        }
+        config = _all_sections_enabled_config(project_limit=2)
+        evidence = prepare_evidence(context={}, config=config, master_resume=master_resume)
+        selected = validate_selected_evidence(SelectedEvidence(projects=["p1", "p2"]), evidence, config)
+        resolved = resolve_selected_evidence(selected, evidence)
+
+        # LLM returns 5 bullets for Alpha and omits Beta (backfilled from master resume)
+        llm_output = TailoredResume(
+            projects=[
+                TailoredProject(
+                    source_id="p1",
+                    name="Alpha",
+                    technologies=["Python"],
+                    bullets=[f"LLM bullet {i}" for i in range(1, 6)],
+                )
+            ]
+        )
+
+        final = validate_tailored_resume(llm_output, resolved, config, master_resume=master_resume)
+        self.assertEqual(len(final.projects), 2)
+        alpha = next(p for p in final.projects if p.source_id == "p1")
+        beta = next(p for p in final.projects if p.source_id == "p2")
+        self.assertEqual(alpha.bullets, ["LLM bullet 1", "LLM bullet 2", "LLM bullet 3"])
+        self.assertEqual(beta.bullets, ["Beta master bullet 1", "Beta master bullet 2", "Beta master bullet 3"])
+
+    def test_custom_instructions_override_project_bullet_count(self):
+        master_resume = {
+            "projects": [
+                {
+                    "_id": "p1",
+                    "name": "Alpha",
+                    "technologies": ["Python"],
+                    "bullets": [f"Master bullet {i}" for i in range(1, 6)],
+                }
+            ]
+        }
+
+        def run(instructions):
+            cfg = _all_sections_enabled_config(project_limit=1)
+            cfg["instructions"] = instructions
+            effective_cfg, meta = apply_instruction_overrides(cfg)
+            evidence = prepare_evidence(context={}, config=effective_cfg, master_resume=master_resume, override_meta=meta)
+            selected = validate_selected_evidence(SelectedEvidence(projects=["p1"]), evidence, effective_cfg, override_meta=meta)
+            resolved = resolve_selected_evidence(selected, evidence)
+            llm_output = TailoredResume(
+                projects=[
+                    TailoredProject(
+                        source_id="p1",
+                        name="Alpha",
+                        technologies=["Python"],
+                        bullets=[f"Bullet {i}" for i in range(1, 6)],
+                    )
+                ]
+            )
+            return validate_tailored_resume(llm_output, resolved, effective_cfg, master_resume=master_resume, override_meta=meta), effective_cfg
+
+        # 5 key points per project (must NOT override project count!)
+        res5, cfg5 = run(["Use 5 key points per project"])
+        self.assertEqual(cfg5["limits"]["projects"], 1)
+        self.assertEqual(len(res5.projects[0].bullets), 5)
+
+        # 2 bullet points per project
+        res2, _ = run(["Use 2 bullet points per project"])
+        self.assertEqual(len(res2.projects[0].bullets), 2)
+
+        # All bullets kept
+        res_all, _ = run(["Keep all bullets for projects"])
+        self.assertEqual(len(res_all.projects[0].bullets), 5)
+
+    def test_custom_instructions_override_project_limit_and_filtering(self):
+        master_resume = _build_sample_master_resume()
+
+        # Override UI limit=2 -> "Include all 3 projects" => 3 projects
+        cfg_up = _all_sections_enabled_config(project_limit=2)
+        cfg_up["instructions"] = ["Include all 3 projects"]
+        eff_up, meta_up = apply_instruction_overrides(cfg_up)
+        ev_up = prepare_evidence(context={}, config=eff_up, master_resume=master_resume, override_meta=meta_up)
+        sel_up = validate_selected_evidence(SelectedEvidence(projects=[]), ev_up, eff_up, override_meta=meta_up)
+        res_up = resolve_selected_evidence(sel_up, ev_up)
+        final_up = validate_tailored_resume(TailoredResume(), res_up, eff_up, master_resume=master_resume, override_meta=meta_up)
+        self.assertEqual(len(final_up.projects), 3)
+
+        # Override UI limit=3 -> "Include only 1 project" => 1 project
+        cfg_down = _all_sections_enabled_config(project_limit=3)
+        cfg_down["instructions"] = ["Include only 1 project"]
+        eff_down, meta_down = apply_instruction_overrides(cfg_down)
+        ev_down = prepare_evidence(context={}, config=eff_down, master_resume=master_resume, override_meta=meta_down)
+        sel_down = validate_selected_evidence(
+            SelectedEvidence(projects=["6a8dcccb98ef778c42b464b8", "6a8dcccb98ef778c42b464b9", "6a8dcccb98ef778c42b464ba"]),
+            ev_down,
+            eff_down,
+            override_meta=meta_down,
+        )
+        res_down = resolve_selected_evidence(sel_down, ev_down)
+        final_down = validate_tailored_resume(TailoredResume(), res_down, eff_down, master_resume=master_resume, override_meta=meta_down)
+        self.assertEqual(len(final_down.projects), 1)
+
+        # Freeform item-level filtering: UI limit=3 + "Only include VoteSetu" => only VoteSetu (no backfill)
+        cfg_filter = _all_sections_enabled_config(project_limit=3)
+        cfg_filter["instructions"] = ["Only include VoteSetu"]
+        eff_f, meta_f = apply_instruction_overrides(cfg_filter)
+        ev_f = prepare_evidence(context={}, config=eff_f, master_resume=master_resume, override_meta=meta_f)
+        sel_f = validate_selected_evidence(
+            SelectedEvidence(projects=["6a8dcccb98ef778c42b464b8"]),
+            ev_f,
+            eff_f,
+            override_meta=meta_f,
+        )
+        res_f = resolve_selected_evidence(sel_f, ev_f)
+        final_f = validate_tailored_resume(
+            TailoredResume(projects=[TailoredProject(source_id="6a8dcccb98ef778c42b464b8", name="VoteSetu")]),
+            res_f,
+            eff_f,
+            master_resume=master_resume,
+            override_meta=meta_f,
+        )
+        self.assertEqual([p.source_id for p in final_f.projects], ["6a8dcccb98ef778c42b464b8"])
+
+    def test_custom_instructions_override_section_toggles(self):
+        master_resume = _build_sample_master_resume()
+        config = {
+            "sections": {
+                "summary": True,
+                "education": False,
+                "experience": True,
+                "projects": True,
+                "skills": True,
+                "achievements": True,
+                "certifications": True,
+                "codingProfiles": True,
+            },
+            "limits": {"projects": 3},
+            "instructions": [
+                "Include education",
+                "Do not include achievements and omit summary",
+            ],
+        }
+
+        effective_cfg, meta = apply_instruction_overrides(config)
+        evidence = prepare_evidence(context={}, config=effective_cfg, master_resume=master_resume, override_meta=meta)
+        selected = validate_selected_evidence(SelectedEvidence(), evidence, effective_cfg, override_meta=meta)
+        resolved = resolve_selected_evidence(selected, evidence)
+        llm_output = TailoredResume(
+            summary="Should be removed",
+            achievements=[TailoredAchievement(source_id="6a8dd3c798ef778c42b464ec", title="ICPC")],
+        )
+        final = validate_tailored_resume(llm_output, resolved, effective_cfg, master_resume=master_resume, override_meta=meta)
+
+        self.assertEqual(len(final.education), 1)
+        self.assertEqual(final.achievements, [])
+        self.assertIsNone(final.summary)
+
+    def test_emphasis_instruction_preserves_all_deterministic_guarantees(self):
+        master_resume = _build_sample_master_resume()
+        master_resume["projects"][0]["bullets"] = [f"VoteSetu point {i}" for i in range(1, 6)]
+        config = _all_sections_enabled_config(project_limit=3)
+        config["instructions"] = ["Emphasize backend Node.js development"]
+
+        effective_cfg, meta = apply_instruction_overrides(config)
+        evidence = prepare_evidence(context={}, config=effective_cfg, master_resume=master_resume, override_meta=meta)
+        selected = validate_selected_evidence(SelectedEvidence(), evidence, effective_cfg, override_meta=meta)
+        resolved = resolve_selected_evidence(selected, evidence)
+        final = validate_tailored_resume(TailoredResume(), resolved, effective_cfg, master_resume=master_resume, override_meta=meta)
+
+        self.assertEqual(len(final.projects), 3)
+        self.assertEqual(len(final.projects[0].bullets), 3)
+        self.assertEqual(len(final.education), 1)
+        self.assertEqual(len(final.skills), 5)
+        self.assertEqual(len(final.achievements), 3)
+        self.assertEqual(len(final.codingProfiles), 3)
+        self.assertTrue(final.summary)
+
+    def test_prompts_prioritize_custom_instructions_and_default_three_bullets(self):
+        job_analysis = JobAnalysis(job_title="Backend Engineer")
+        cfg = _all_sections_enabled_config(project_limit=3)
+        cfg["instructions"] = ["Use 4 key points per project"]
+
+        sel_prompt = build_evidence_selection_prompt(job_analysis, {"projects": []}, cfg)
+        tailor_prompt = build_resume_tailoring_prompt(job_analysis, {"projects": []}, cfg)
+
+        self.assertIn("HIGHEST PRIORITY — CUSTOM USER INSTRUCTIONS", sel_prompt)
+        self.assertIn("override ALL other configuration", sel_prompt)
+        self.assertIn("HIGHEST PRIORITY — CUSTOM USER INSTRUCTIONS", tailor_prompt)
+        self.assertIn("override ALL other configuration", tailor_prompt)
+        self.assertIn("3 concise, high-impact key points", tailor_prompt)
+        self.assertIn("follow the custom", tailor_prompt)
 
 
 if __name__ == "__main__":

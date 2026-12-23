@@ -17,6 +17,7 @@ const getResume = async (req, res) => {
             resume
         });
     } catch (error) {
+        console.error("[resume] Fetch error:", error.message);
         res.status(500).json({
             message: error.message
         });
@@ -44,6 +45,7 @@ const updateResume = async (req, res) => {
             resume
         });
     } catch (error) {
+        console.error("[resume] Update error:", error.message);
         res.status(500).json({
             message: error.message
         });

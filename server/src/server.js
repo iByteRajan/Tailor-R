@@ -11,7 +11,7 @@ const renderRoutes = require("./routes/renderRoutes");
 const tailoringRoutes = require("./routes/tailoringRoutes");
 
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 connectDB();
 
@@ -39,6 +39,23 @@ app.use(
 
 
 app.use(express.json());
+
+
+app.use((req, res, next) => {
+    // Skip root keep-alive pings from cron-job.org to keep logs clean.
+    if (req.path === "/") {
+        return next();
+    }
+
+    const startedAt = Date.now();
+    res.on("finish", () => {
+        console.log(
+            `[http] ${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - startedAt}ms`
+        );
+    });
+
+    next();
+});
 
 
 app.get("/", (req, res) => {

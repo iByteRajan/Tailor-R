@@ -50,6 +50,7 @@ const register = async (req, res) => {
             }
         });
     } catch (error) {
+        console.error("[auth] Register error:", error.message);
         res.status(500).json({
             message: error.message
         });
@@ -94,6 +95,7 @@ const login = async (req, res) => {
             }
         });
     } catch (error) {
+        console.error("[auth] Login error:", error.message);
         res.status(500).json({
             message: error.message
         });
@@ -108,6 +110,7 @@ const getMe = async (req, res) => {
             user
         });
     } catch (error) {
+        console.error("[auth] GetMe error:", error.message);
         res.status(500).json({
             message: error.message
         });
@@ -189,7 +192,7 @@ const updateProfile = async (req, res) => {
             });
         }
 
-        console.error("Profile update error:", error);
+        console.error("[auth] Profile update error:", error.message);
 
         return res.status(500).json({
             message: "Unable to update profile"

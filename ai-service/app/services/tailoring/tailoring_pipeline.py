@@ -1,3 +1,6 @@
+import logging
+
+from app.services.tailoring.instruction_overrides import apply_instruction_overrides
 from app.services.tailoring.jd_parser import parse_job_description
 from app.services.rag.rag_pipeline import run_resume_rag
 from app.services.tailoring.evidence import prepare_evidence
@@ -5,6 +8,9 @@ from app.services.tailoring.selection_pipeline import run_evidence_selection
 from app.services.tailoring.selected_evidence_resolver import resolve_selected_evidence
 from app.services.tailoring.resume_tailor import tailor_resume
 from app.services.tailoring.tailored_resume_validator import validate_tailored_resume
+
+
+logger = logging.getLogger("tailor_ai.pipeline")
 
 
 def run_tailoring_pipeline(
@@ -25,6 +31,8 @@ def run_tailoring_pipeline(
     if hasattr(config, "model_dump"):
         config = config.model_dump()
 
+    effective_config, override_meta = apply_instruction_overrides(config)
+
 
     # --------------------------------------------------
     # 1. Analyze Job Description
@@ -43,7 +51,7 @@ def run_tailoring_pipeline(
         job_analysis=job_analysis,
         user_id=user_id,
         resume_id=resume_id,
-        config=config,
+        config=effective_config,
         master_resume=master_resume
     )
 
@@ -54,10 +62,11 @@ def run_tailoring_pipeline(
 
     evidence = prepare_evidence(
         context=rag_result["context"],
-        config=config,
+        config=effective_config,
         master_resume=master_resume,
         user_id=user_id,
-        resume_id=resume_id
+        resume_id=resume_id,
+        override_meta=override_meta
     )
 
 
@@ -68,7 +77,8 @@ def run_tailoring_pipeline(
     selected_evidence = run_evidence_selection(
         job_analysis=job_analysis,
         evidence=evidence,
-        config=config
+        config=effective_config,
+        override_meta=override_meta
     )
 
 
@@ -95,7 +105,7 @@ def run_tailoring_pipeline(
     tailored_resume = tailor_resume(
         job_analysis=job_analysis,
         selected_evidence=resolved_evidence,
-        config=config,
+        config=effective_config,
         original_summary=original_summary
     )
 
@@ -107,21 +117,24 @@ def run_tailoring_pipeline(
     tailored_resume = validate_tailored_resume(
         tailored=tailored_resume,
         selected_evidence=resolved_evidence,
-        config=config,
-        master_resume=master_resume
+        config=effective_config,
+        master_resume=master_resume,
+        override_meta=override_meta
     )
 
-    print("\n========== RETRIEVED CONTEXT ==========")
-    print(evidence)
-
-    print("\n========== SELECTED EVIDENCE ==========")
-    print(selected_evidence)
-
-    print("\n========== RESOLVED EVIDENCE ==========")
-    print(resolved_evidence)
-
-    print("\n========== FINAL TAILORED RESUME ==========")
-    print(tailored_resume)
+    logger.info(
+        "[pipeline] user=%s resume=%s summary=%s projects=%d experience=%d skills=%d education=%d achievements=%d certifications=%d codingProfiles=%d",
+        user_id,
+        resume_id,
+        "yes" if tailored_resume.summary else "no",
+        len(tailored_resume.projects),
+        len(tailored_resume.experience),
+        len(tailored_resume.skills),
+        len(tailored_resume.education),
+        len(tailored_resume.achievements),
+        len(tailored_resume.certifications),
+        len(tailored_resume.codingProfiles),
+    )
 
     return {
         "job_analysis": job_analysis,

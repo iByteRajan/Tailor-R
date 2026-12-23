@@ -313,16 +313,25 @@ CUSTOM USER INSTRUCTIONS
 SELECTION RULES
 ===============
 
-1. Every selected ID MUST be copied verbatim from
+1. HIGHEST PRIORITY — CUSTOM USER INSTRUCTIONS:
+   CUSTOM USER INSTRUCTIONS override ALL other configuration
+   settings (`sections`, `limits`, `target_pages`) and ALL
+   selection rules below. If a custom instruction asks to
+   include a disabled section, exclude an enabled section,
+   change an item count, or include/exclude specific items,
+   ALWAYS follow the custom instruction first. Only ever copy
+   real `source_id`s from CANDIDATE EVIDENCE.
+
+2. Every selected ID MUST be copied verbatim from
    an item's `source_id` in CANDIDATE EVIDENCE.
    Never invent, modify, or duplicate a `source_id`.
 
-2. Respect disabled sections strictly:
+3. Respect disabled sections (unless overridden by a custom instruction):
    If `sections.<section>` is `false` OR
    `limits.<section>` is `0`, return `[]` for
    that section.
 
-3. Respect positive numeric limits strictly:
+4. Respect positive numeric limits (unless overridden by a custom instruction):
    If an enabled section has a positive integer
    limit `L` (for example, `limits.projects = 3`),
    rank all available items in that section from
@@ -335,7 +344,7 @@ SELECTION RULES
    NEVER return fewer than `min(L, available_count)`
    items.
 
-4. Include all items for unlimited enabled sections:
+5. Include all items for unlimited enabled sections (unless overridden by a custom instruction):
    If an enabled section has `null` / no numeric
    limit (including `education`, `skills`, and any
    other unlimited section), include ALL available
@@ -345,19 +354,19 @@ SELECTION RULES
    NEVER return an empty list for an enabled section
    that has evidence.
 
-5. Prefer direct technical relevance when ranking,
+6. Prefer direct technical relevance when ranking,
    including technologies, responsibilities, or
    keywords matching the job description.
 
-6. A project or achievement that demonstrates
+7. A project or achievement that demonstrates
    general software engineering, problem-solving,
    or UI/product execution should still be ranked
    and selected when needed to meet the configured
    section limit.
 
-7. Do not rewrite any content.
+8. Do not rewrite any content.
 
-8. Do not infer a technology from another
+9. Do not infer a technology from another
    technology.
 
 For example:
@@ -366,11 +375,6 @@ MERN does NOT automatically prove that a
 specific project used Node.js, Express.js,
 or MongoDB unless those technologies are
 explicitly present in the evidence.
-
-9. Custom user instructions should influence
-   ranking and emphasis when they do not conflict
-   with factual accuracy, section enablement, or
-   configured section limits.
 
 Return only the structured selection.
 """
@@ -421,7 +425,17 @@ CUSTOM USER INSTRUCTIONS
 CORE RULES
 ==========
 
-1. Use ONLY information present in the
+1. HIGHEST PRIORITY — CUSTOM USER INSTRUCTIONS:
+   CUSTOM USER INSTRUCTIONS override ALL other configuration
+   settings (`sections`, `limits`, `project_bullets`, `target_pages`)
+   and ALL default prompt rules below. Whenever a custom user
+   instruction conflicts with any default rule (section inclusion,
+   project count, number of key points/bullets per project, summary
+   inclusion, tone, ordering, or length), ALWAYS follow the custom
+   user instruction first. Still never fabricate facts not present
+   in the candidate evidence.
+
+2. Use ONLY information present in the
    selected candidate evidence and original
    summary.
 
@@ -429,7 +443,7 @@ CORE RULES
    output, copy each item's `source_id` verbatim
    from SELECTED CANDIDATE EVIDENCE.
 
-2. COMPLETENESS INVARIANT (CRITICAL):
+3. COMPLETENESS INVARIANT (unless overridden by a custom instruction):
    Every item in SELECTED CANDIDATE EVIDENCE has
    already been selected and count-limited per
    the user's configuration. You MUST output
@@ -437,15 +451,16 @@ CORE RULES
    SELECTED CANDIDATE EVIDENCE (exact 1-to-1
    correspondence, with no duplicates).
 
-3. NEVER drop, skip, or merge any selected project,
+4. NEVER drop, skip, or merge any selected project,
    education entry, experience, skill category,
    achievement, certification, or coding profile —
-   even when `target_pages` is `1`. Satisfy
+   even when `target_pages` is `1` (unless a custom
+   user instruction asks you to). Satisfy
    `target_pages` by keeping bullet points concise
    and high-impact, NEVER by omitting selected
    items or enabled sections.
 
-4. NEVER invent:
+5. NEVER invent:
 
    - technologies
    - projects
@@ -461,36 +476,34 @@ CORE RULES
    - employers
    - education details
 
-5. You may rephrase existing information to make
+6. You may rephrase existing information to make
    it clearer, stronger, more concise and more
    relevant to the target job.
 
-6. Do not introduce a new factual claim while
+7. Do not introduce a new factual claim while
    rewriting.
 
-7. Preserve the original meaning.
+8. Preserve the original meaning.
 
-8. Prefer terminology from the job description
+9. Prefer terminology from the job description
    only when it accurately describes information
    already present in the candidate evidence.
 
-9. Do NOT claim experience with a technology
-   simply because the job description mentions it.
+10. Do NOT claim experience with a technology
+    simply because the job description mentions it.
 
-10. Do NOT infer one technology from another.
+11. Do NOT infer one technology from another.
 
-11. MERN does not automatically mean that a
+12. MERN does not automatically mean that a
     particular project used Node.js, Express.js,
     or MongoDB unless those technologies are
     explicitly present in the evidence.
 
-12. Do not add sections disabled by the user.
+13. Do not add sections disabled by the user
+    (unless explicitly requested in CUSTOM USER INSTRUCTIONS).
 
-13. Respect all section limits.
-
-14. Follow custom user instructions when they
-    do not conflict with factual accuracy,
-    selected evidence, or configuration.
+14. Respect all section limits
+    (unless overridden in CUSTOM USER INSTRUCTIONS).
 
 SUMMARY
 =======
@@ -531,13 +544,20 @@ PROJECTS
 ========
 
 Output EVERY selected project in SELECTED CANDIDATE EVIDENCE
-(exact 1-to-1 match by `source_id`).
+(exact 1-to-1 match by `source_id`), unless a custom user
+instruction explicitly specifies otherwise.
 
 For each project:
 
 - Preserve the original project identity.
 - Preserve factual technologies.
-- Rewrite bullets only when useful, keeping them concise.
+- DEFAULT BULLET COUNT: Provide **3 concise, high-impact key points
+  (`bullets`) per project by default**, selecting and refining the
+  3 strongest factual points from the project's evidence (or all
+  available factual points if fewer than 3 exist — never invent facts).
+- OVERRIDE: If CUSTOM USER INSTRUCTIONS specifies a different number
+  of key points/bullets (overall or per project), follow the custom
+  instruction instead of the default of 3.
 - Do not invent architecture, scale,
   performance numbers, users, or responsibilities.
 

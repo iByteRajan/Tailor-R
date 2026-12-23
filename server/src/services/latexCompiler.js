@@ -102,10 +102,9 @@ const compileLatex = async (latex) => {
     } catch (error) {
 
         throw new Error(
-            `LaTeX compilation failed:\n${
-                error.stdout ||
-                error.stderr ||
-                error.message
+            `LaTeX compilation failed:\n${error.stdout ||
+            error.stderr ||
+            error.message
             }`
         );
     } finally {
@@ -114,7 +113,7 @@ const compileLatex = async (latex) => {
                 recursive: true,
                 force: true
             })
-            .catch(() => {});
+            .catch(() => { });
     }
 };
 

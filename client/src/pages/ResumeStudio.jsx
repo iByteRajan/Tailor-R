@@ -956,7 +956,7 @@ const ResumeStudio = () => {
                                         )
                                     }
                                     placeholder={
-                                        "One instruction per line.\nExample: Emphasize backend development.\nExample: Keep the resume concise."
+                                        "One instruction per line.\nExample: Use 4 key points per project.\nExample: Include all 3 projects and emphasize backend development."
                                     }
                                     rows={5}
                                     disabled={
@@ -966,9 +966,9 @@ const ResumeStudio = () => {
                                 />
 
                                 <p className="mt-1 text-xs text-gray-500">
-                                    These instructions guide the
-                                    tailoring process without allowing
-                                    the AI to invent resume facts.
+                                    Custom instructions take top priority over
+                                    section toggles, project limits, and defaults
+                                    (default: 3 key points per project).
                                 </p>
                             </div>
 

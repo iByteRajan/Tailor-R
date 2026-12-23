@@ -18,6 +18,10 @@ from app.services.rag.document_builder import (
     is_meaningful_section_item,
 )
 
+from app.services.tailoring.instruction_overrides import (
+    apply_instruction_overrides,
+)
+
 
 # Sections that can be controlled by the user.
 CONTENT_SECTIONS = [
@@ -676,28 +680,60 @@ def _reconcile_section(
     return _apply_limit(final_items, limit)
 
 
+def _apply_project_bullet_limit(
+    projects: List[TailoredProject],
+    bullet_limit: Optional[int]
+) -> List[TailoredProject]:
+    """
+    Normalize project bullets and enforce the effective bullet limit
+    (3 by default, overridden when custom instructions specify another count
+    or None for all/varying bullets).
+    """
+
+    for project in projects:
+        cleaned = _clean_list(project.bullets)
+        if bullet_limit is not None:
+            cleaned = cleaned[:bullet_limit]
+        project.bullets = cleaned
+
+    return projects
+
+
 def validate_tailored_resume(
     tailored: TailoredResume,
     selected_evidence: dict,
     config: dict,
-    master_resume: Optional[Dict[str, Any]] = None
+    master_resume: Optional[Dict[str, Any]] = None,
+    override_meta: Optional[Dict[str, Any]] = None
 ) -> TailoredResume:
 
     # ==================================================
-    # 1. READ CONFIGURATION & MASTER LOOKUP
+    # 1. READ CONFIGURATION, OVERRIDES & MASTER LOOKUP
     # ==================================================
 
+    if override_meta is None:
+        effective_config, override_meta = apply_instruction_overrides(config)
+    else:
+        effective_config = config or {}
+
     sections_config = _get_sections_config(
-        config
+        effective_config
     )
 
     limits_config = _get_limits_config(
-        config
+        effective_config
     )
 
     master_lookup = _build_master_lookup(
         master_resume
     )
+
+    has_custom_instructions = bool(override_meta.get("has_custom_instructions"))
+    explicitly_enabled = override_meta.get("explicitly_enabled", set())
+    explicitly_disabled = override_meta.get("explicitly_disabled", set())
+    overridden_limits = override_meta.get("overridden_limits", set())
+    has_filtering_instruction = bool(override_meta.get("has_filtering_instruction"))
+    project_bullet_limit = override_meta.get("project_bullets")
 
     # ==================================================
     # 2. RECONCILE EVERY SECTION AGAINST CONFIGURATION
@@ -705,12 +741,21 @@ def validate_tailored_resume(
 
     for section in CONTENT_SECTIONS:
 
+        if section in explicitly_disabled:
+            setattr(tailored, section, [])
+            continue
+
         enabled = sections_config.get(
             section,
             True
         )
 
-        if not enabled:
+        evidence_items = (selected_evidence or {}).get(
+            section,
+            []
+        ) or []
+
+        if not enabled and not (has_custom_instructions and evidence_items):
             setattr(
                 tailored,
                 section,
@@ -735,11 +780,6 @@ def validate_tailored_resume(
             )
             continue
 
-        evidence_items = (selected_evidence or {}).get(
-            section,
-            []
-        ) or []
-
         evidence_by_id: Dict[str, Dict[str, Any]] = {}
         expected_ids: List[str] = []
 
@@ -752,14 +792,51 @@ def validate_tailored_resume(
         if limit is not None:
             expected_ids = expected_ids[:limit]
 
-        reconciled = _reconcile_section(
-            section=section,
-            llm_items=getattr(tailored, section, []) or [],
-            expected_ids=expected_ids,
-            evidence_by_id=evidence_by_id,
-            master_by_id=master_lookup.get(section, {}),
-            limit=limit,
-        )
+        # When freeform filtering instructions exist (e.g. "Only include VoteSetu"),
+        # keep LLM items without force-backfilling excluded ones from the section.
+        llm_items = getattr(tailored, section, []) or []
+        if (
+            has_custom_instructions
+            and has_filtering_instruction
+            and section not in overridden_limits
+            and section not in explicitly_enabled
+            and llm_items
+        ):
+            filtered_items = []
+            seen_ids = set()
+            expected_set = set(expected_ids)
+            master_by_id = master_lookup.get(section, {})
+            for item in llm_items:
+                sid = _clean(getattr(item, "source_id", ""))
+                if sid in expected_set and sid not in seen_ids:
+                    item.source_id = sid
+                    filtered_items.append(
+                        _protect_empty_subfields(section, item, master_by_id.get(sid))
+                    )
+                    seen_ids.add(sid)
+            reconciled = _apply_limit(filtered_items, limit) if filtered_items else _reconcile_section(
+                section=section,
+                llm_items=llm_items,
+                expected_ids=expected_ids,
+                evidence_by_id=evidence_by_id,
+                master_by_id=master_by_id,
+                limit=limit,
+            )
+        else:
+            reconciled = _reconcile_section(
+                section=section,
+                llm_items=llm_items,
+                expected_ids=expected_ids,
+                evidence_by_id=evidence_by_id,
+                master_by_id=master_lookup.get(section, {}),
+                limit=limit,
+            )
+
+        if section == "projects":
+            reconciled = _apply_project_bullet_limit(
+                reconciled,
+                project_bullet_limit
+            )
 
         setattr(
             tailored,
@@ -771,16 +848,20 @@ def validate_tailored_resume(
     # 3. ENFORCE SUMMARY SECTION
     # ==================================================
 
-    if not sections_config.get(
-        "summary",
-        True
-    ):
+    summary_enabled = sections_config.get("summary", True)
+    has_llm_summary = bool(tailored.summary and tailored.summary.strip())
+
+    if "summary" in explicitly_disabled:
         tailored.summary = None
-    elif not (tailored.summary and tailored.summary.strip()):
-        tailored.summary = _build_factual_summary_fallback(
-            tailored=tailored,
-            master_resume=master_resume
-        )
+    elif not summary_enabled:
+        if not (has_custom_instructions and has_llm_summary):
+            tailored.summary = None
+    elif not has_llm_summary:
+        if "summary" in explicitly_enabled or not (has_custom_instructions and has_filtering_instruction):
+            tailored.summary = _build_factual_summary_fallback(
+                tailored=tailored,
+                master_resume=master_resume
+            )
 
     # ==================================================
     # 4. FINAL SECTION SAFETY CHECK
@@ -788,20 +869,24 @@ def validate_tailored_resume(
 
     for section in CONTENT_SECTIONS:
 
+        if section in explicitly_disabled:
+            setattr(tailored, section, [])
+            continue
+
+        evidence_items = (selected_evidence or {}).get(section, []) or []
         if not sections_config.get(
             section,
             True
-        ):
+        ) and not (has_custom_instructions and evidence_items):
             setattr(
                 tailored,
                 section,
                 []
             )
 
-    if not sections_config.get(
-        "summary",
-        True
-    ):
+    if "summary" in explicitly_disabled:
+        tailored.summary = None
+    elif not sections_config.get("summary", True) and not (has_custom_instructions and tailored.summary and tailored.summary.strip()):
         tailored.summary = None
 
     # ==================================================

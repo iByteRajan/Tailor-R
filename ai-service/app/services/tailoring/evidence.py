@@ -39,10 +39,20 @@ def prepare_evidence(
     config: Dict,
     master_resume: Dict | None = None,
     user_id: str = "",
-    resume_id: str = ""
+    resume_id: str = "",
+    override_meta: Dict | None = None
 ) -> Dict:
 
     prepared: Dict[str, List[Dict]] = {}
+
+    has_custom_instructions = bool(
+        (override_meta or {}).get("has_custom_instructions")
+        or [
+            i for i in (config or {}).get("instructions", [])
+            if isinstance(i, str) and i.strip()
+        ]
+    )
+    explicitly_disabled = (override_meta or {}).get("explicitly_disabled", set())
 
     master_by_section: Dict[str, List[Dict]] = {
         section: [] for section in CONTENT_SECTIONS
@@ -64,10 +74,16 @@ def prepare_evidence(
 
     for section in CONTENT_SECTIONS:
 
+        if section in explicitly_disabled:
+            prepared[section] = []
+            continue
+
+        # When freeform custom instructions exist, keep evidence available for
+        # sections not explicitly disabled so instructions can override UI checkboxes.
         if not is_section_enabled(
             config,
             section
-        ):
+        ) and not has_custom_instructions:
             prepared[section] = []
             continue
 

@@ -50,6 +50,8 @@ const tailorResume = async (
         // Send resume + JD to Python AI service
         // ==========================================
 
+        const startedAt = Date.now();
+
         const result =
             await generateTailoredResume({
 
@@ -67,13 +69,19 @@ const tailorResume = async (
                     config || {}
             });
 
+        console.log(
+            `[tailoring] Completed user=${req.user.id} duration=${Date.now() - startedAt}ms`
+        );
 
         return res.json(
             result
         );
 
-    }catch (error) {
-        console.error("Tailoring error:", error);
+    } catch (error) {
+        console.error(
+            "[tailoring] Error:",
+            error.response?.data?.detail || error.message
+        );
 
         return res.status(error.response?.status || 500).json({
             message:
